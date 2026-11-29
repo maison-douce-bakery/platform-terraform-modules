@@ -438,6 +438,11 @@ run "service_discovery" {
   }
 
   assert {
+    condition     = one(aws_service_discovery_service.this[0].health_check_custom_config).failure_threshold == 1
+    error_message = "The custom health check must set the threshold AWS returns, or every plan wants a new Cloud Map service."
+  }
+
+  assert {
     condition     = one(aws_service_discovery_service.this[0].dns_config).namespace_id == "ns-0123456789abcdef" && one(one(aws_service_discovery_service.this[0].dns_config).dns_records).type == "A" && one(one(aws_service_discovery_service.this[0].dns_config).dns_records).ttl == 10
     error_message = "The Cloud Map service must publish A records with a short TTL in the given namespace."
   }
