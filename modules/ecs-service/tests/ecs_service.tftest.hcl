@@ -437,9 +437,10 @@ run "service_discovery" {
     error_message = "The service must register with the Cloud Map service."
   }
 
+  # A custom health check block is never stored by AWS here, so declaring one makes every plan want a new service.
   assert {
-    condition     = one(aws_service_discovery_service.this[0].health_check_custom_config).failure_threshold == 1
-    error_message = "The custom health check must set the threshold AWS returns, or every plan wants a new Cloud Map service."
+    condition     = length(aws_service_discovery_service.this[0].health_check_custom_config) == 0
+    error_message = "The Cloud Map service must not declare a custom health check."
   }
 
   assert {
