@@ -6,7 +6,7 @@ resource "aws_ecs_task_definition" "this" {
   memory                   = var.memory
   execution_role_arn       = aws_iam_role.execution.arn
   task_role_arn            = aws_iam_role.task.arn
-  container_definitions    = jsonencode([local.container])
+  container_definitions    = jsonencode(concat([local.container], local.additional_containers))
 
   runtime_platform {
     operating_system_family = "LINUX"
@@ -52,16 +52,16 @@ resource "aws_ecs_service" "this" {
   }
 
   dynamic "load_balancer" {
-    for_each = var.target_group_arn == null ? [] : [var.target_group_arn]
+    for_each = local.load_balancers
 
     content {
-      target_group_arn = load_balancer.value
-      container_name   = var.name
-      container_port   = var.container_port
+      target_group_arn = load_balancer.value.target_group_arn
+      container_name   = load_balancer.value.container_name
+      container_port   = load_balancer.value.container_port
     }
   }
 
-  health_check_grace_period_seconds = var.target_group_arn == null ? null : var.health_check_grace_period_seconds
+  health_check_grace_period_seconds = length(local.load_balancers) == 0 ? null : var.health_check_grace_period_seconds
 
   dynamic "service_registries" {
     for_each = var.service_discovery == null ? [] : [aws_service_discovery_service.this[0].arn]

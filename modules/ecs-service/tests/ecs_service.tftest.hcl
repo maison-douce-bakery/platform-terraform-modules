@@ -455,3 +455,124 @@ run "no_service_discovery" {
     error_message = "Without service_discovery there must be no registry and no Cloud Map service."
   }
 }
+
+run "additional_containers" {
+  variables {
+    enable_execute_command            = true
+    target_group_arn                  = "arn:aws:elasticloadbalancing:ap-southeast-2:123456789012:targetgroup/mdb-test/0123456789abcdef"
+    health_check_grace_period_seconds = 120
+    additional_containers = {
+      worker = {
+        image       = "ghcr.io/example/worker@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+        port        = 4000
+        command     = ["run", "--fast"]
+        environment = { MODE = "batch" }
+        ssm_secrets = { WORKER_KEY = "arn:aws:ssm:ap-southeast-2:123456789012:parameter/mdb/prod/worker-key" }
+      }
+      ui = {
+        image            = "ghcr.io/example/ui@sha256:2222222222222222222222222222222222222222222222222222222222222222"
+        port             = 3000
+        target_group_arn = "arn:aws:elasticloadbalancing:ap-southeast-2:123456789012:targetgroup/mdb-test-ui/fedcba9876543210"
+      }
+    }
+  }
+
+  assert {
+    condition     = [for c in jsondecode(aws_ecs_task_definition.this.container_definitions) : c.name] == ["mdb-test-app", "ui", "worker"]
+    error_message = "The task must run the main container first, then the others in name order."
+  }
+
+  assert {
+    condition     = alltrue([for c in jsondecode(aws_ecs_task_definition.this.container_definitions) : c.essential && c.linuxParameters.initProcessEnabled])
+    error_message = "Every container must be essential and get the ECS Exec init process."
+  }
+
+  assert {
+    condition     = jsondecode(aws_ecs_task_definition.this.container_definitions)[2].portMappings == [{ containerPort = 4000, protocol = "tcp" }] && jsondecode(aws_ecs_task_definition.this.container_definitions)[2].command == ["run", "--fast"]
+    error_message = "An additional container must get its port and command."
+  }
+
+  assert {
+    condition     = jsondecode(aws_ecs_task_definition.this.container_definitions)[2].secrets == [{ name = "WORKER_KEY", valueFrom = "arn:aws:ssm:ap-southeast-2:123456789012:parameter/mdb/prod/worker-key" }] && !strcontains(aws_ecs_task_definition.this.container_definitions, "\"value\":\"arn:aws:ssm")
+    error_message = "Secrets of an additional container must be valueFrom references."
+  }
+
+  assert {
+    condition     = jsondecode(aws_ecs_task_definition.this.container_definitions)[1].logConfiguration.options["awslogs-stream-prefix"] == "ui" && jsondecode(aws_ecs_task_definition.this.container_definitions)[1].logConfiguration.options["awslogs-group"] == "/ecs/mdb-test-app"
+    error_message = "All containers must log to the module's group, each under its own stream prefix."
+  }
+
+  assert {
+    condition     = jsondecode(aws_iam_role_policy.execution_ssm[0].policy).Statement[0].Resource == ["arn:aws:ssm:ap-southeast-2:123456789012:parameter/mdb/prod/worker-key"]
+    error_message = "The execution role must read the parameters of the additional containers."
+  }
+
+  assert {
+    condition     = [for l in aws_ecs_service.this.load_balancer : "${l.container_name}:${l.container_port}"] == ["mdb-test-app:8080", "ui:3000"] && aws_ecs_service.this.health_check_grace_period_seconds == 120
+    error_message = "Every container with a target group must be registered on its own port."
+  }
+
+  assert {
+    condition     = length(aws_vpc_security_group_ingress_rule.additional) == 1 && aws_vpc_security_group_ingress_rule.additional["ui/sg-0aaaaaaaaaaaaaaaa"].from_port == 3000
+    error_message = "The ingress security groups must reach only the ports of containers behind a target group."
+  }
+}
+
+run "rejects_additional_container_without_digest" {
+  command = plan
+
+  variables {
+    additional_containers = { ui = { image = "ghcr.io/example/ui:latest" } }
+  }
+
+  expect_failures = [var.additional_containers]
+}
+
+run "rejects_additional_container_named_like_the_service" {
+  command = plan
+
+  variables {
+    additional_containers = { "mdb-test-app" = { image = "ghcr.io/example/ui@sha256:2222222222222222222222222222222222222222222222222222222222222222" } }
+  }
+
+  expect_failures = [var.additional_containers]
+}
+
+run "rejects_additional_target_group_without_port" {
+  command = plan
+
+  variables {
+    additional_containers = {
+      ui = {
+        image            = "ghcr.io/example/ui@sha256:2222222222222222222222222222222222222222222222222222222222222222"
+        target_group_arn = "arn:aws:elasticloadbalancing:ap-southeast-2:123456789012:targetgroup/mdb-test-ui/fedcba9876543210"
+      }
+    }
+  }
+
+  expect_failures = [var.additional_containers]
+}
+
+run "named_main_container" {
+  variables {
+    container_name        = "marmot"
+    target_group_arn      = "arn:aws:elasticloadbalancing:ap-southeast-2:123456789012:targetgroup/mdb-test/0123456789abcdef"
+    additional_containers = { ui = { image = "ghcr.io/example/ui@sha256:2222222222222222222222222222222222222222222222222222222222222222" } }
+  }
+
+  assert {
+    condition     = jsondecode(aws_ecs_task_definition.this.container_definitions)[0].name == "marmot" && jsondecode(aws_ecs_task_definition.this.container_definitions)[0].logConfiguration.options["awslogs-stream-prefix"] == "marmot" && one(aws_ecs_service.this.load_balancer).container_name == "marmot"
+    error_message = "container_name must name the main container, its log stream and its load balancer registration."
+  }
+}
+
+run "rejects_additional_container_named_like_the_main" {
+  command = plan
+
+  variables {
+    container_name        = "marmot"
+    additional_containers = { marmot = { image = "ghcr.io/example/ui@sha256:2222222222222222222222222222222222222222222222222222222222222222" } }
+  }
+
+  expect_failures = [var.additional_containers]
+}
