@@ -79,6 +79,17 @@ locals {
       },
       c.port == null ? {} : { portMappings = [{ containerPort = c.port, protocol = "tcp" }] },
       c.command == null ? {} : { command = c.command },
+      c.health_check == null ? {} : {
+        healthCheck = {
+          command     = c.health_check.command
+          interval    = c.health_check.interval
+          timeout     = c.health_check.timeout
+          retries     = c.health_check.retries
+          startPeriod = c.health_check.start_period
+        }
+      },
+      length(c.depends_on) == 0 ? {} : { dependsOn = [for d in sort(keys(c.depends_on)) : { containerName = d, condition = c.depends_on[d] }] },
+      c.start_timeout == null ? {} : { startTimeout = c.start_timeout },
       var.enable_execute_command ? { linuxParameters = { initProcessEnabled = true } } : {},
     )
   ]

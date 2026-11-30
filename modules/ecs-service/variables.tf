@@ -62,6 +62,16 @@ variable "additional_containers" {
     secrets          = optional(map(object({ secret_arn = string, json_key = optional(string) })), {})
     ssm_secrets      = optional(map(string), {})
     target_group_arn = optional(string)
+    health_check = optional(object({
+      command      = list(string)
+      interval     = optional(number, 30)
+      timeout      = optional(number, 5)
+      retries      = optional(number, 3)
+      start_period = optional(number, 0)
+    }))
+    # Container name => START or HEALTHY (the other container needs a health_check). This container starts after it.
+    depends_on    = optional(map(string), {})
+    start_timeout = optional(number)
   }))
   default = {}
 
@@ -73,6 +83,20 @@ variable "additional_containers" {
   validation {
     condition     = !contains(keys(var.additional_containers), coalesce(var.container_name, var.name))
     error_message = "An additional container cannot be named like the main container (container_name, or name when it is null)."
+  }
+
+  validation {
+    condition     = alltrue([for c in values(var.additional_containers) : alltrue([for d, cond in c.depends_on : contains(["START", "HEALTHY"], cond)])])
+    error_message = "A depends_on condition must be START or HEALTHY."
+  }
+
+  validation {
+    condition = alltrue([
+      for c in values(var.additional_containers) : alltrue([
+        for d, cond in c.depends_on : contains(keys(var.additional_containers), d) && (cond != "HEALTHY" || try(var.additional_containers[d].health_check, null) != null)
+      ])
+    ])
+    error_message = "depends_on must name another additional container, and HEALTHY needs that container to have a health_check."
   }
 
   validation {

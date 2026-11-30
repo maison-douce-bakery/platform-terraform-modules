@@ -576,3 +576,60 @@ run "rejects_additional_container_named_like_the_main" {
 
   expect_failures = [var.additional_containers]
 }
+
+run "startup_order" {
+  variables {
+    additional_containers = {
+      db = {
+        image        = "ghcr.io/example/db@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+        port         = 5432
+        health_check = { command = ["CMD-SHELL", "true"], start_period = 60 }
+      }
+      app = {
+        image         = "ghcr.io/example/app@sha256:2222222222222222222222222222222222222222222222222222222222222222"
+        depends_on    = { db = "HEALTHY" }
+        start_timeout = 300
+      }
+    }
+  }
+
+  assert {
+    condition     = jsondecode(aws_ecs_task_definition.this.container_definitions)[2].healthCheck == { command = ["CMD-SHELL", "true"], interval = 30, timeout = 5, retries = 3, startPeriod = 60 }
+    error_message = "A health check must be passed with its defaults and the start period."
+  }
+
+  assert {
+    condition     = jsondecode(aws_ecs_task_definition.this.container_definitions)[1].dependsOn == [{ containerName = "db", condition = "HEALTHY" }] && jsondecode(aws_ecs_task_definition.this.container_definitions)[1].startTimeout == 300
+    error_message = "A container must start after the one it depends on, with the start timeout."
+  }
+
+  assert {
+    condition     = !can(jsondecode(aws_ecs_task_definition.this.container_definitions)[0].dependsOn) && !can(jsondecode(aws_ecs_task_definition.this.container_definitions)[0].healthCheck)
+    error_message = "The main container must keep no health check and no dependencies."
+  }
+}
+
+run "rejects_healthy_without_health_check" {
+  command = plan
+
+  variables {
+    additional_containers = {
+      db  = { image = "ghcr.io/example/db@sha256:1111111111111111111111111111111111111111111111111111111111111111" }
+      app = { image = "ghcr.io/example/app@sha256:2222222222222222222222222222222222222222222222222222222222222222", depends_on = { db = "HEALTHY" } }
+    }
+  }
+
+  expect_failures = [var.additional_containers]
+}
+
+run "rejects_unknown_dependency" {
+  command = plan
+
+  variables {
+    additional_containers = {
+      app = { image = "ghcr.io/example/app@sha256:2222222222222222222222222222222222222222222222222222222222222222", depends_on = { ghost = "START" } }
+    }
+  }
+
+  expect_failures = [var.additional_containers]
+}

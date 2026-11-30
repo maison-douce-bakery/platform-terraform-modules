@@ -47,7 +47,7 @@ module "app" {
 | `vpc_id` | `string` | | VPC for the task security group |
 | `subnet_ids` | `list(string)` | | Subnets for the tasks (public when `assign_public_ip`) |
 | `container_name` | `string` | `null` | Name of the main container (log stream prefix, ECS Exec target); null uses `name` |
-| `additional_containers` | `map(object)` | `{}` | Other containers in the task, by name: `image` (by digest), optional `port`, `command`, `environment`, `secrets`, `ssm_secrets` and `target_group_arn` (registers the port; `ingress_security_group_ids` may reach it). Every container is essential |
+| `additional_containers` | `map(object)` | `{}` | Other containers in the task, by name: `image` (by digest), optional `port`, `command`, `environment`, `secrets`, `ssm_secrets`, `target_group_arn` (registers the port; `ingress_security_group_ids` may reach it), `health_check`, `depends_on` (container => `START` or `HEALTHY`) and `start_timeout`. Every container is essential |
 | `assign_public_ip` | `bool` | `false` | Public IPv4 per task, for egress without a NAT |
 | `image` | `string` | | Image pinned by digest |
 | `cpu` | `number` | `256` | Task CPU units: 256, 512, 1024, 2048, 4096 |
