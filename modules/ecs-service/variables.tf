@@ -45,6 +45,52 @@ variable "image" {
   }
 }
 
+variable "container_name" {
+  description = "Name of the main container, also its log stream prefix and ECS Exec target. Null uses `name`. Set it when the task runs several containers."
+  type        = string
+  default     = null
+}
+
+# Containers that share the task: the same network, so they reach each other on localhost.
+variable "additional_containers" {
+  description = "Other containers in the same task, by name. The container the service is named after stays the one set by `image` and the variables around it. They share the task's cpu and memory. A container with `target_group_arn` registers its `port` with that target group, and `ingress_security_group_ids` may reach that port."
+  type = map(object({
+    image            = string
+    port             = optional(number)
+    command          = optional(list(string))
+    environment      = optional(map(string), {})
+    secrets          = optional(map(object({ secret_arn = string, json_key = optional(string) })), {})
+    ssm_secrets      = optional(map(string), {})
+    target_group_arn = optional(string)
+  }))
+  default = {}
+
+  validation {
+    condition     = alltrue([for c in values(var.additional_containers) : can(regex("@sha256:[0-9a-f]{64}$", c.image))])
+    error_message = "Every additional container image must be pinned by digest (@sha256:<64 hex>)."
+  }
+
+  validation {
+    condition     = !contains(keys(var.additional_containers), coalesce(var.container_name, var.name))
+    error_message = "An additional container cannot be named like the main container (container_name, or name when it is null)."
+  }
+
+  validation {
+    condition     = alltrue([for c in values(var.additional_containers) : c.target_group_arn == null || c.port != null])
+    error_message = "An additional container needs a port to register with a target group."
+  }
+
+  validation {
+    condition     = alltrue([for c in values(var.additional_containers) : alltrue([for arn in values(c.ssm_secrets) : can(regex("^arn:aws[a-z-]*:ssm:[a-z0-9-]+:[0-9]{12}:parameter/.+$", arn))])])
+    error_message = "Every ssm_secrets value of an additional container must be an SSM parameter ARN."
+  }
+
+  validation {
+    condition     = alltrue([for c in values(var.additional_containers) : length(setintersection(keys(c.ssm_secrets), keys(c.secrets))) == 0])
+    error_message = "A name may be set in either secrets or ssm_secrets of an additional container, not both."
+  }
+}
+
 variable "assign_public_ip" {
   description = "Give each task a public IPv4 so it can reach the internet without a NAT. Inbound stays closed unless ingress_security_group_ids is set."
   type        = bool

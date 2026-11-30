@@ -1,6 +1,6 @@
 # ecs-service
 
-One container as an ECS Fargate service:
+One ECS Fargate service. The container the service is named after is set by `image` and the variables around it; `additional_containers` adds more containers to the same task (they share its network, so they reach each other on `localhost`, and its cpu and memory):
 
 - Fargate task definition on ARM64 with `awsvpc` networking, image pinned by digest, valid cpu/memory pair enforced
 - Optional public IPv4 per task (`assign_public_ip`) so tasks in public subnets reach the internet without a NAT
@@ -46,6 +46,8 @@ module "app" {
 | `capacity_provider_name` | `string` | `FARGATE` | `FARGATE` or `FARGATE_SPOT` |
 | `vpc_id` | `string` | | VPC for the task security group |
 | `subnet_ids` | `list(string)` | | Subnets for the tasks (public when `assign_public_ip`) |
+| `container_name` | `string` | `null` | Name of the main container (log stream prefix, ECS Exec target); null uses `name` |
+| `additional_containers` | `map(object)` | `{}` | Other containers in the task, by name: `image` (by digest), optional `port`, `command`, `environment`, `secrets`, `ssm_secrets` and `target_group_arn` (registers the port; `ingress_security_group_ids` may reach it). Every container is essential |
 | `assign_public_ip` | `bool` | `false` | Public IPv4 per task, for egress without a NAT |
 | `image` | `string` | | Image pinned by digest |
 | `cpu` | `number` | `256` | Task CPU units: 256, 512, 1024, 2048, 4096 |
